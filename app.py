@@ -6,8 +6,6 @@ from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, r2_score
 
-import warnings
-warnings.filterwarnings('ignore')
 
 # ---------------------------------------------------------------------------
 # Page config — must be the first Streamlit call
@@ -204,7 +202,7 @@ def load_data():
         )
         st.stop()
 
-    exercise_df = exercise.merge(calories, on="User_ID").drop(columns=["User_ID"])
+    exercise_df = exercise.merge(calories, on="User_ID", validate="one_to_one").drop(columns=["User_ID"])
     exercise_df["BMI"] = round(exercise_df["Weight"] / ((exercise_df["Height"] / 100) ** 2), 2)
 
     # Normalize gender explicitly instead of relying on pd.get_dummies() column
@@ -213,6 +211,8 @@ def load_data():
         exercise_df["Gender"].astype(str).str.strip().str.lower().eq("male").astype(int)
     )
 
+    if exercise_df.empty or len(exercise_df) != len(exercise) or len(exercise_df) != len(calories):
+        raise ValueError("Exercise and calorie records must have matching unique User_ID values")
     return exercise_df
 
 
@@ -293,6 +293,8 @@ exercise_df = load_data()
 FEATURE_COLUMNS = ["Gender_male", "Age", "BMI", "Duration", "Heart_Rate", "Body_Temp"]
 TARGET_COLUMN = "Calories"
 
+# Remove exact feature/target duplicates before splitting to prevent overlap.
+exercise_df = exercise_df.drop_duplicates(subset=FEATURE_COLUMNS + [TARGET_COLUMN]).copy()
 exercise_train, exercise_test = train_test_split(exercise_df, test_size=0.2, random_state=1)
 
 X_train, y_train = exercise_train[FEATURE_COLUMNS], exercise_train[TARGET_COLUMN]
@@ -314,6 +316,7 @@ tab1, tab2, tab3 = st.tabs(["🎯 Prediction", "🧠 Model Insights", "📊 Expl
 
 # ---- Tab 1: Prediction --------------------------------------------------
 with tab1:
+    st.info("Educational estimate based on this dataset; not medical advice or a validated individual measurement. Performance outside the training population is unknown.")
     col1, col2 = st.columns([1, 1])
 
     with col1:
@@ -381,7 +384,7 @@ with tab2:
     m2.metric("Test R²", f"{metrics['test_r2']:.3f}")
     st.caption(
         f"Train MAE: {metrics['train_mae']:.2f} kcal · Train R²: {metrics['train_r2']:.3f} "
-        "— close train/test scores mean the model isn't overfitting."
+        "— one random holdout split; similar scores do not rule out overfitting or leakage."
     )
 
     st.subheader("🔑 Feature Importance")
@@ -433,3 +436,4 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
